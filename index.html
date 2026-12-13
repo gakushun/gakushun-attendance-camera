@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+
   <title>学駿CAMPUS 入退室カメラ</title>
 
   <script src="https://unpkg.com/html5-qrcode"></script>
@@ -33,6 +34,10 @@
       margin: 12px;
     }
 
+    button:disabled {
+      opacity: 0.6;
+    }
+
     #status {
       font-size: 18px;
       line-height: 1.6;
@@ -42,43 +47,67 @@
 </head>
 
 <body>
+
   <h2>📷 学駿CAMPUS</h2>
+
   <p>入退室QRコード読み取り</p>
 
   <button id="startButton">カメラを起動</button>
 
   <div id="qr-reader"></div>
 
-  <p id="status">カメラを起動してください。</p>
+  <p id="status">
+    カメラを起動してください。
+  </p>
 
 <script>
   let scanner = null;
   let scanning = false;
   let sending = false;
 
+  // 直前に読み取ったQRコード
+  let lastScannedText = "";
+
+  // QRが画面から消え始めた時刻
+  let noQrSince = null;
+
+  // 同じQRを解除するまでの時間
+  const QR_CLEAR_MS = 2000;
+
+  // 自動再開までの時間
+  const RESTART_DELAY_MS = 1200;
+
   const status = document.getElementById("status");
   const button = document.getElementById("startButton");
 
-  // カメラ停止・解放
+  // QR読み取り画面を停止・解放
   async function stopScanner() {
-    if (!scanner) return;
+    if (!scanner) {
+      scanning = false;
+      return;
+    }
+
+    const oldScanner = scanner;
 
     try {
       if (scanning) {
-        await scanner.stop();
-        scanning = false;
+        await oldScanner.stop();
       }
     } catch (e) {
       console.log("カメラ停止:", e);
     }
 
+    scanning = false;
+
     try {
-      scanner.clear();
+      oldScanner.clear();
     } catch (e) {
       console.log("画面クリア:", e);
     }
 
-    scanner = null;
+    if (scanner === oldScanner) {
+      scanner = null;
+    }
   }
 
   // カメラ起動
@@ -97,63 +126,130 @@
         { facingMode: "user" },
         {
           fps: 10,
-          qrbox: { width: 250, height: 250 }
+          qrbox: {
+            width: 250,
+            height: 250
+          }
         },
         onScanSuccess,
-        () => {}
+        onScanFailure
       );
 
       scanning = true;
+
       status.textContent =
         "インカメラでQRコードを読み取ってください。";
 
     } catch (error) {
+
+      const failedScanner = scanner;
+
       scanner = null;
       scanning = false;
       button.disabled = false;
+
+      if (failedScanner) {
+        try {
+          failedScanner.clear();
+        } catch (e) {}
+      }
 
       status.textContent =
         "カメラ起動エラー：" + error;
     }
   }
 
+  // QRコードが検出されなかった場合
+  function onScanFailure() {
+    if (!lastScannedText || sending || !scanning) return;
+
+    if (noQrSince === null) {
+      noQrSince = Date.now();
+    }
+
+    // 2秒間QRコードが検出されなければロック解除
+    if (Date.now() - noQrSince >= QR_CLEAR_MS) {
+
+      lastScannedText = "";
+      noQrSince = null;
+
+      status.textContent =
+        "次のQRコードを読み取れます。";
+    }
+  }
+
   // QRコード読み取り成功
   async function onScanSuccess(decodedText) {
+
     if (sending) return;
 
+    const qrText = String(decodedText || "").trim();
+
+    if (!qrText) return;
+
+    // 同じQRが画面に残っている場合は再送信しない
+    if (qrText === lastScannedText) {
+
+      noQrSince = null;
+
+      status.textContent =
+        "同じカードは読み取り済みです。カードを離してください。";
+
+      return;
+    }
+
+    // 新しいQRコードを記憶
+    lastScannedText = qrText;
+    noQrSince = null;
+
     sending = true;
+    button.disabled = true;
+
     status.textContent =
       "読み取り成功。入退室を記録しています...";
 
+    // カメラを一旦停止
     await stopScanner();
 
-    // Apps Scriptの画面が開いているか確認
+    // Apps Scriptの画面があるか確認
     if (!window.opener || window.opener.closed) {
+
       status.textContent =
         "入退室アプリの画面が見つかりません。";
 
       sending = false;
       button.disabled = false;
+
       return;
     }
 
     // Apps Script側へIDを送信
-    window.opener.postMessage(
-      {
-        type: "QR_SCAN",
-        id: String(decodedText)
-      },
-      "*"
-    );
+    try {
+      window.opener.postMessage(
+        {
+          type: "QR_SCAN",
+          id: qrText
+        },
+        "*"
+      );
 
-    status.textContent =
-      "記録結果を待っています...";
+      status.textContent =
+        "記録結果を待っています...";
+
+    } catch (error) {
+
+      status.textContent =
+        "送信エラー：" + error;
+
+      sending = false;
+      button.disabled = false;
+    }
   }
 
   // Apps Script側から記録結果を受信
   window.addEventListener("message", (event) => {
 
-    // 親画面からの通信だけ受け付ける
+    // 親画面からの通信だけを受け付ける
     if (event.source !== window.opener) return;
 
     if (!event.data || event.data.type !== "QR_RESULT") {
@@ -163,11 +259,13 @@
     const result = event.data.result;
 
     if (result && result.status === "ok") {
+
       status.textContent =
         result.name + " さんの" +
         result.activity + "を記録しました。";
 
     } else {
+
       status.textContent =
         result && result.message
           ? result.message
@@ -176,13 +274,15 @@
 
     sending = false;
 
-    // 結果表示後、次の読み取りを再開
+    // 自動的に次の読み取りを再開
     setTimeout(() => {
       startCamera();
-    }, 1500);
+    }, RESTART_DELAY_MS);
   });
 
+  // 最初の起動
   button.addEventListener("click", startCamera);
+
 </script>
 
 </body>

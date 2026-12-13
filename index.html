@@ -1,0 +1,82 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学駿CAMPUS カメラテスト</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: sans-serif;
+      text-align: center;
+      padding: 20px;
+    }
+    button {
+      font-size: 18px;
+      padding: 12px 24px;
+      margin: 12px;
+    }
+    #qr-reader {
+      width: 100%;
+      max-width: 400px;
+      margin: 20px auto;
+    }
+    #status {
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <h2>学駿CAMPUS</h2>
+  <p>カメラ動作テスト</p>
+
+  <button id="startButton">カメラを起動</button>
+  <div id="qr-reader"></div>
+  <p id="status">ボタンを押してカメラを起動してください。</p>
+
+  <script>
+    let scanner = null;
+    let running = false;
+
+    const button = document.getElementById("startButton");
+    const status = document.getElementById("status");
+
+    button.addEventListener("click", async () => {
+      if (running) return;
+
+      button.disabled = true;
+      status.textContent = "カメラを起動しています...";
+
+      try {
+        scanner = new Html5Qrcode("qr-reader");
+
+        await scanner.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 },
+            formatsToSupport: [
+              Html5QrcodeSupportedFormats.QR_CODE
+            ]
+          },
+          async (decodedText) => {
+            status.textContent = "読み取り成功：" + decodedText;
+            running = false;
+            await scanner.stop();
+            button.disabled = false;
+          },
+          () => {}
+        );
+
+        running = true;
+        status.textContent = "カメラ起動中です。QRコードをかざしてください。";
+
+      } catch (error) {
+        status.textContent = "カメラを起動できませんでした：" + error;
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

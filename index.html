@@ -35,48 +35,30 @@
   <div id="qr-reader"></div>
   <p id="status">ボタンを押してカメラを起動してください。</p>
 
-  <script>
-    let scanner = null;
-    let running = false;
-
-    const button = document.getElementById("startButton");
+<script>
+  async function testCameras() {
     const status = document.getElementById("status");
 
-    button.addEventListener("click", async () => {
-      if (running) return;
+    try {
+      // カメラの使用許可を取得
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: true
+      });
 
-      button.disabled = true;
-      status.textContent = "カメラを起動しています...";
+      // カメラを停止
+      stream.getTracks().forEach(track => track.stop());
 
-      try {
-        scanner = new Html5Qrcode("qr-reader");
+      // カメラ一覧を取得
+      const cameras = await Html5Qrcode.getCameras();
 
-        await scanner.start(
-          { facingMode: "user" },
-          {
-            fps: 10,
-            qrbox: { width: 250, height: 250 },
-            formatsToSupport: [
-              Html5QrcodeSupportedFormats.QR_CODE
-            ]
-          },
-          async (decodedText) => {
-            status.textContent = "読み取り成功：" + decodedText;
-            running = false;
-            await scanner.stop();
-            button.disabled = false;
-          },
-          () => {}
-        );
+      status.textContent = cameras.map((camera, i) =>
+        i + ": " + camera.label + " / " + camera.id
+      ).join("\n");
 
-        running = true;
-        status.textContent = "カメラ起動中です。QRコードをかざしてください。";
-
-      } catch (error) {
-        status.textContent = "カメラを起動できませんでした：" + error;
-        button.disabled = false;
-      }
-    });
-  </script>
+    } catch (error) {
+      status.textContent = "エラー：" + error;
+    }
+  }
+</script>
 </body>
 </html>

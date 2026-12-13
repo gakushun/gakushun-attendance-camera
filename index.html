@@ -4,70 +4,186 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>学駿CAMPUS QRテスト</title>
+  <title>学駿CAMPUS 入退室カメラ</title>
+
   <script src="https://unpkg.com/html5-qrcode"></script>
+
   <style>
     body {
       font-family: sans-serif;
       text-align: center;
-      padding: 20px;
+      padding: 16px;
+      margin: 0;
       background: #f4f6fa;
     }
+
+    h2 {
+      color: #333;
+    }
+
     #qr-reader {
       width: 100%;
       max-width: 400px;
       margin: 20px auto;
     }
+
+    button {
+      font-size: 18px;
+      padding: 12px 24px;
+      margin: 12px;
+    }
+
     #status {
       font-size: 18px;
+      line-height: 1.6;
       overflow-wrap: anywhere;
     }
   </style>
 </head>
+
 <body>
-  <h2>学駿CAMPUS</h2>
-  <p>インカメラ QR読み取りテスト</p>
+  <h2>📷 学駿CAMPUS</h2>
+  <p>入退室QRコード読み取り</p>
 
   <button id="startButton">カメラを起動</button>
+
   <div id="qr-reader"></div>
-  <p id="status">ボタンを押してください。</p>
+
+  <p id="status">カメラを起動してください。</p>
 
 <script>
-let scanner = null;
-let running = false;
+  let scanner = null;
+  let scanning = false;
+  let sending = false;
 
-const status = document.getElementById("status");
-const button = document.getElementById("startButton");
+  const status = document.getElementById("status");
+  const button = document.getElementById("startButton");
 
-button.addEventListener("click", async () => {
-  if (running) return;
+  // カメラ停止・解放
+  async function stopScanner() {
+    if (!scanner) return;
 
-  try {
+    try {
+      if (scanning) {
+        await scanner.stop();
+        scanning = false;
+      }
+    } catch (e) {
+      console.log("カメラ停止:", e);
+    }
+
+    try {
+      scanner.clear();
+    } catch (e) {
+      console.log("画面クリア:", e);
+    }
+
+    scanner = null;
+  }
+
+  // カメラ起動
+  async function startCamera() {
+    if (scanning || sending) return;
+
+    button.disabled = true;
     status.textContent = "カメラを起動しています...";
 
-    scanner = new Html5Qrcode("qr-reader");
+    try {
+      await stopScanner();
 
-    await scanner.start(
-      { facingMode: "user" },
+      scanner = new Html5Qrcode("qr-reader");
+
+      await scanner.start(
+        { facingMode: "user" },
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 }
+        },
+        onScanSuccess,
+        () => {}
+      );
+
+      scanning = true;
+      status.textContent =
+        "インカメラでQRコードを読み取ってください。";
+
+    } catch (error) {
+      scanner = null;
+      scanning = false;
+      button.disabled = false;
+
+      status.textContent =
+        "カメラ起動エラー：" + error;
+    }
+  }
+
+  // QRコード読み取り成功
+  async function onScanSuccess(decodedText) {
+    if (sending) return;
+
+    sending = true;
+    status.textContent =
+      "読み取り成功。入退室を記録しています...";
+
+    await stopScanner();
+
+    // Apps Scriptの画面が開いているか確認
+    if (!window.opener || window.opener.closed) {
+      status.textContent =
+        "入退室アプリの画面が見つかりません。";
+
+      sending = false;
+      button.disabled = false;
+      return;
+    }
+
+    // Apps Script側へIDを送信
+    window.opener.postMessage(
       {
-        fps: 10,
-        qrbox: { width: 250, height: 250 }
+        type: "QR_SCAN",
+        id: String(decodedText)
       },
-      (decodedText) => {
-        status.textContent = "読み取り成功：" + decodedText;
-        scanner.pause(true);
-      },
-      () => {}
+      "*"
     );
 
-    running = true;
-    status.textContent = "インカメラでQRコードをかざしてください。";
-    button.disabled = true;
-
-  } catch (error) {
-    status.textContent = "カメラ起動エラー：" + error;
+    status.textContent =
+      "記録結果を待っています...";
   }
-});
+
+  // Apps Script側から記録結果を受信
+  window.addEventListener("message", (event) => {
+
+    // 親画面からの通信だけ受け付ける
+    if (event.source !== window.opener) return;
+
+    if (!event.data || event.data.type !== "QR_RESULT") {
+      return;
+    }
+
+    const result = event.data.result;
+
+    if (result && result.status === "ok") {
+      status.textContent =
+        result.name + " さんの" +
+        result.activity + "を記録しました。";
+
+    } else {
+      status.textContent =
+        result && result.message
+          ? result.message
+          : "記録に失敗しました。";
+    }
+
+    sending = false;
+
+    // 結果表示後、次の読み取りを再開
+    setTimeout(() => {
+      startCamera();
+    }, 1500);
+  });
+
+  button.addEventListener("click", startCamera);
 </script>
+
 </body>
 </html>

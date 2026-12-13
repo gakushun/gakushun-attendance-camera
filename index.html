@@ -4,18 +4,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>学駿CAMPUS カメラテスト</title>
+  <title>学駿CAMPUS QRテスト</title>
   <script src="https://unpkg.com/html5-qrcode"></script>
   <style>
     body {
       font-family: sans-serif;
       text-align: center;
       padding: 20px;
-    }
-    button {
-      font-size: 18px;
-      padding: 12px 24px;
-      margin: 12px;
+      background: #f4f6fa;
     }
     #qr-reader {
       width: 100%;
@@ -23,42 +19,55 @@
       margin: 20px auto;
     }
     #status {
+      font-size: 18px;
       overflow-wrap: anywhere;
     }
   </style>
 </head>
 <body>
   <h2>学駿CAMPUS</h2>
-  <p>カメラ動作テスト</p>
+  <p>インカメラ QR読み取りテスト</p>
 
   <button id="startButton">カメラを起動</button>
   <div id="qr-reader"></div>
-  <p id="status">ボタンを押してカメラを起動してください。</p>
+  <p id="status">ボタンを押してください。</p>
 
 <script>
-  async function testCameras() {
-    const status = document.getElementById("status");
+let scanner = null;
+let running = false;
 
-    try {
-      // カメラの使用許可を取得
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: true
-      });
+const status = document.getElementById("status");
+const button = document.getElementById("startButton");
 
-      // カメラを停止
-      stream.getTracks().forEach(track => track.stop());
+button.addEventListener("click", async () => {
+  if (running) return;
 
-      // カメラ一覧を取得
-      const cameras = await Html5Qrcode.getCameras();
+  try {
+    status.textContent = "カメラを起動しています...";
 
-      status.textContent = cameras.map((camera, i) =>
-        i + ": " + camera.label + " / " + camera.id
-      ).join("\n");
+    scanner = new Html5Qrcode("qr-reader");
 
-    } catch (error) {
-      status.textContent = "エラー：" + error;
-    }
+    await scanner.start(
+      { facingMode: "user" },
+      {
+        fps: 10,
+        qrbox: { width: 250, height: 250 }
+      },
+      (decodedText) => {
+        status.textContent = "読み取り成功：" + decodedText;
+        scanner.pause(true);
+      },
+      () => {}
+    );
+
+    running = true;
+    status.textContent = "インカメラでQRコードをかざしてください。";
+    button.disabled = true;
+
+  } catch (error) {
+    status.textContent = "カメラ起動エラー：" + error;
   }
+});
 </script>
 </body>
 </html>
